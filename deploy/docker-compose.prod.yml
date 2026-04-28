@@ -1,0 +1,29 @@
+services:
+  tududi:
+    image: chrisvel/tududi:1.1.0-dev.17
+    container_name: tududi
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - tududi_db:/app/backend/db
+      - tududi_uploads:/app/backend/uploads
+    networks:
+      - supabase_network_octado
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3002/ >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    labels:
+      caddy: "todo.octado.cloud"
+      caddy.reverse_proxy: "{{upstreams 3002}}"
+      caddy.encode: "gzip"
+
+volumes:
+  tududi_db:
+  tududi_uploads:
+
+networks:
+  supabase_network_octado:
+    external: true

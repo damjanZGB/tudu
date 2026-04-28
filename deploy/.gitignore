@@ -1,0 +1,4 @@
+# Never commit real env files — secrets must never reach git.
+.env
+.env.*
+!.env.example
