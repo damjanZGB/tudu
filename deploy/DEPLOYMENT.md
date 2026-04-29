@@ -4,9 +4,9 @@ Public URL: https://todo.octado.cloud
 VPS: root@46.225.103.177
 Deploy dir: `/root/tududi/`
 Compose file: `docker-compose.prod.yml`
-Image: `chrisvel/tududi:1.1.0-dev.17` (upstream prebuilt, pinned to a specific dev release)
+Image: `tududi-local:1.1.0-dev.17-csrf-fix` (custom-built from this fork; see "Build procedure" below)
 
-> **Why pinned to `1.1.0-dev.X` instead of `:latest`?** Upstream's `:latest` tag was last republished 2026-03-27. Active development continues on the `1.1.0-dev.X` track. We hit an upstream bug (frontend ships a "test notification" button that calls `/api/test-notifications/trigger` — a route that didn't exist in `:latest`) that was fixed in commit `ea6d2b3` (PR #1047), included in builds from `1.1.0-dev.15` (2026-04-20) onward. Stay on a pinned `dev.X` tag and bump deliberately when a newer one is available.
+> **Why a custom image?** Upstream's `:latest` was last republished 2026-03-27, and even the latest `1.1.0-dev.X` builds ship a frontend bug — `NotificationsTab.tsx` issues `/api/test-notifications/trigger` POSTs without the project's standard `x-csrf-token` header (every other authenticated POST uses `getCsrfToken()` from `frontend/utils/csrfService.ts`). lusca rejects the request → 500. The branch `fix/notifications-csrf-token` in this repo applies the 2-line fix; the image is built from there on the VPS. **Drop the custom image and switch back to `chrisvel/tududi:<tag>` once upstream merges the PR.**
 Reverse proxy: caddy-docker-proxy (label-driven), shared `supabase_network_octado`
 Monitoring: Beszel + beszel-agent + Portainer (auto-discover via Docker socket — no per-service config)
 
@@ -26,17 +26,40 @@ scp deploy/docker-compose.prod.yml root@46.225.103.177:/root/tududi/
 ssh root@46.225.103.177 "cd /root/tududi && docker-compose -f docker-compose.prod.yml up -d"
 ```
 
-## Routine update (newer image)
+## Build procedure (custom image)
 
-1. Check Docker Hub for newer dev tags: `curl -s "https://hub.docker.com/v2/repositories/chrisvel/tududi/tags/?page_size=10&ordering=last_updated"`
-2. **Always back up first** (see "Backup the SQLite DB + uploads" below).
-3. Edit the `image:` line in `docker-compose.prod.yml` (locally + on the VPS) to the new tag.
-4. Pull and recreate:
+Source-of-truth branch on the fork: `fix/notifications-csrf-token` at `damjanZGB/tudu`. Build happens on the VPS (no host toolchain required — everything runs inside the alpine builder stage):
+
+```bash
+ssh root@46.225.103.177 "set -e; \
+  mkdir -p /root/tududi-build && cd /root/tududi-build && \
+  rm -rf src && \
+  git clone --depth 1 -b fix/notifications-csrf-token https://github.com/damjanZGB/tudu.git src && \
+  cd src && docker build -t tududi-local:1.1.0-dev.17-csrf-fix ."
+```
+
+> **Why git-clone-on-VPS, not tar-from-Windows?** The dev machine is Windows, and `core.autocrlf` rewrites shell-script line endings to CRLF on checkout. A tarred Windows working copy carries `#!/bin/bash\r\n` shebangs — Linux then tries to invoke an interpreter literally named `/bin/bash\r` and the container crashloops with `exec ... no such file or directory`. Cloning fresh on Linux gives LF endings naturally.
+
+After build, recreate the container to pick up the new image:
+
+```bash
+ssh root@46.225.103.177 "cd /root/tududi && \
+  docker-compose -f docker-compose.prod.yml up -d"
+```
+
+## Routine update (when upstream publishes a fixed image)
+
+When `chrisvel/tududi` publishes a release that includes the CSRF fix from PR #upstream-pr-number-here:
+
+1. **Back up first** (see below).
+2. Edit `docker-compose.prod.yml` `image:` field back to `chrisvel/tududi:<tag>`.
+3. Pull and recreate:
    ```bash
    ssh root@46.225.103.177 "cd /root/tududi && \
      docker-compose -f docker-compose.prod.yml pull && \
      docker-compose -f docker-compose.prod.yml up -d"
    ```
+4. Optional cleanup: `docker rmi tududi-local:1.1.0-dev.17-csrf-fix` and `rm -rf /root/tududi-build/`.
 5. Tail startup logs for migration errors before declaring done:
    ```bash
    ssh root@46.225.103.177 "docker logs tududi --tail 100"

@@ -1,6 +1,10 @@
 services:
   tududi:
-    image: chrisvel/tududi:1.1.0-dev.17
+    # Local image built from chrisvel/tududi:1.1.0-dev.17 + the frontend
+    # CSRF fix on branch fix/notifications-csrf-token. Built on the VPS via
+    # /root/tududi-build/. Replace with chrisvel/tududi:<tag> once upstream
+    # merges the PR (see DEPLOYMENT.md "Known upstream issues").
+    image: tududi-local:1.1.0-dev.17-csrf-fix
     container_name: tududi
     restart: unless-stopped
     env_file: .env
